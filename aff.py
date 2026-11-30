@@ -1,3 +1,5 @@
+import shutil
+from selenium.webdriver.chrome.service import Service
 import platform
 import re
 import time
@@ -66,7 +68,13 @@ def init_webdriver():
     chrome_options.add_argument(
         "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     )
-    driver = webdriver.Chrome(options=chrome_options)
+        chromium_path = shutil.which("chromium") or shutil.which("chromium-browser")
+    driver_path = shutil.which("chromedriver")
+    if chromium_path and driver_path:
+        chrome_options.binary_location = chromium_path
+        driver = webdriver.Chrome(service=Service(driver_path), options=chrome_options)
+    else:
+        driver = webdriver.Chrome(options=chrome_options)
     driver.execute_cdp_cmd(
         "Page.addScriptToEvaluateOnNewDocument",
         {
