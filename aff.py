@@ -244,104 +244,58 @@ def get_naver_movie_reviews(
 
 
 def get_cgv_movie_reviews(url: str, max_results: int = 50) -> list:
-    """Selenium을 사용하여 CGV 실관람평 영역을 반복 스크롤하며 수집"""
+    """Selenium으로 CGV 실관람평 페이지(/reviews)를 스크롤하며 리뷰 수집"""
+    # 영화 정보 주소를 넣어도 자동으로 실관람평 주소로 바꿈
+    url = url.strip().split("?")[0].rstrip("/")
+    if not url.endswith("/reviews"):
+        url = url + "/reviews"
+
+    # '도움됐어요' 버튼이 들어 있는 목록 항목(li) = 리뷰 1개
+    card_xpath = "//li[.//button[contains(., '도움됐어요')]]"
+
     driver = init_webdriver()
     reviews = []
     try:
         driver.get(url)
-        WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((By.TAG_NAME, "body"))
-        )
-        time.sleep(4.0)
-
-        # '실관람평' 탭 클릭
         try:
-            review_tab = driver.find_element(
-                By.XPATH, "//*[contains(text(), '실관람평')]"
+            WebDriverWait(driver, 20).until(
+                EC.presence_of_element_located((By.XPATH, card_xpath))
             )
-            driver.execute_script("arguments[0].click();", review_tab)
-            time.sleep(3.0)
         except Exception:
-            pass
+            return reviews
 
-        # 목표 개수(50개) 이상 로딩될 때까지 반복 스크롤
-        body = driver.find_element(By.TAG_NAME, "body")
+        # 리뷰가 목표 개수만큼 로딩될 때까지 아래로 스크롤
         prev_count = 0
         same_count_streak = 0
-
-        for _ in range(35):
-            driver.execute_script(
-                "window.scrollTo(0, document.body.scrollHeight);"
-            )
-            body.send_keys(Keys.END)
-            driver.execute_script(
-                """
-                const divs = document.querySelectorAll('div');
-                for (let d of divs) {
-                    if (d.scrollHeight > d.clientHeight + 100) {
-                        d.scrollTop = d.scrollHeight;
-                    }
-                }
-                """
-            )
+        for _ in range(40):
+            cards = driver.find_elements(By.XPATH, card_xpath)
+            if cards:
+                driver.execute_script("arguments[0].scrollIntoView();", cards[-1])
+            driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
             time.sleep(1.5)
 
-            loaded_cards = driver.find_elements(
-                By.XPATH, "//*[contains(text(), '도움됐어요')]"
-            )
-            curr_count = len(loaded_cards)
+            curr_count = len(driver.find_elements(By.XPATH, card_xpath))
             if curr_count >= max_results:
                 break
-
             if curr_count == prev_count:
                 same_count_streak += 1
-                if same_count_streak >= 5:
+                if same_count_streak >= 4:
                     break
             else:
                 same_count_streak = 0
             prev_count = curr_count
 
-        # '도움됐어요' 버튼이 포함된 각 리뷰 카드 블록 추출
-        review_cards = driver.find_elements(
-            By.XPATH,
-            "//button[contains(., '도움됐어요')]/ancestor::div[1]/parent::div",
-        )
-        if not review_cards:
-            review_cards = driver.find_elements(
-                By.XPATH,
-                "//*[contains(text(), '도움됐어요')]/ancestor::li | //*[contains(text(), '도움됐어요')]/ancestor::div[2]",
-            )
-
-        extracted_texts = []
-        for card in review_cards:
-            lines = [
-                line.strip() for line in card.text.split("\n") if line.strip()
-            ]
-            filtered_lines = []
-            for idx_line, line in enumerate(lines):
-                if idx_line == 0:
-                    continue
-                if (
-                    re.search(
-                        r"(전|일|시간|분|방금|IMAX|4DX|SCREENX|2D|3D|일반)", line
-                    )
-                    and len(line) < 25
-                ):
-                    continue
-                if (
-                    line in ["좋았어요", "아쉬웠어요"]
-                    or "도움됐어요" in line
-                    or line == "⋮"
-                ):
-                    continue
-                filtered_lines.append(line)
-
-            if filtered_lines:
-                review_text = " ".join(filtered_lines)
-                if review_text not in extracted_texts:
-                    extracted_texts.append(review_text)
-
-        for idx, text in enumerate(extracted_texts[:max_results], start=1):
+        # 각 리뷰에서 본문 문단만 추출 (첫 문단은 '상영관, 시간' 정보라 제외)
+        seen = set()
+        for card in driver.find_elements(By.XPATH, card_xpath):
+            paragraphs = card.find_elements(By.TAG_NAME, "p")
+            if len(paragraphs) < 2:
+                continue
+            text = " ".join(p.text.strip() for p in paragraphs[1:] if p.text.strip())
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            idx = len(reviews) + 1
             reviews.append(
                 {
                     "작성자": f"cgv_user_{idx:03d}",
@@ -350,6 +304,8 @@ def get_cgv_movie_reviews(url: str, max_results: int = 50) -> list:
                     "작성일": "-",
                 }
             )
+            if len(reviews) >= max_results:
+                break
     finally:
         driver.quit()
     return reviews
