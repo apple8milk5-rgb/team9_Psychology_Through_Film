@@ -24,12 +24,18 @@ from transformers import pipeline
 # ----------------------------------------------------
 def set_korean_font():
     """OS 환경에 맞춰 Matplotlib 한글 폰트 및 마이너스 부호 설정"""
+    import os
+    import matplotlib.font_manager as fm
+
     os_name = platform.system()
     if os_name == "Windows":
         plt.rc("font", family="Malgun Gothic")
     elif os_name == "Darwin":
         plt.rc("font", family="AppleGothic")
     else:
+        font_path = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+        if os.path.exists(font_path):
+            fm.fontManager.addfont(font_path)
         plt.rc("font", family="NanumGothic")
     plt.rcParams["axes.unicode_minus"] = False
 
